@@ -13,7 +13,9 @@ The original `austin10231/my-profile` repository, `mutianhe.com`, DNS and deploy
 - Next.js 16.4.5 App Router, React 19.3.1, TypeScript and CSS.
 - Required pages at `/`, `/about-me`, `/projects` and `/contact-me-server-form`, plus the retained Experience page, `/contact` compatibility page and Smart Parking gallery.
 - Eight data-driven `/projects/[slug]` detail pages, generated using `generateStaticParams`; unknown slugs return 404.
-- Real Contact form with Zod server validation, durable private JSON storage in Vercel Blob, and email notification through Formspree.
+- Real Contact form with Zod server validation, PostgreSQL storage through Prisma (Assignment 3), and optional email notification through Formspree.
+- PostgreSQL database with three related models (Visitor, Message, Reply), Prisma migrations, seed data and a persistent Docker volume (Assignment 3).
+- Admin dashboard at `/admin`: view every message with its visitor and replies, and reply to any message (Assignment 3).
 - Project Manager at `/project-manager`: add, view, edit and delete your own projects (title, description, technology stack, status) with LocalStorage persistence and form validation.
 - Task Tracker at `/task-tracker`: a second LocalStorage CRUD feature (add, check off, edit, delete simple tasks) stored under the `portfolio-tasks` key.
 - Notes at `/notes` with `/api/notes`: full server-side JSON CRUD (GET, POST, PUT, PATCH, DELETE) with Zod validation, 201/200/400/404/405 responses, private Vercel Blob persistence and a server log line for every operation. The page itself is a parent component that fetches on the server and passes the notes to child components through props.
@@ -24,36 +26,112 @@ The original `austin10231/my-profile` repository, `mutianhe.com`, DNS and deploy
 
 ## Install and run
 
-Requires **Node.js 24** and npm.
+Requires **Node.js 24**, npm and **Docker Desktop** (or any Docker engine with Compose).
+
+### Quick start with Docker Compose (recommended for Assignment 3)
 
 ```sh
 npm ci
-cp .env.example .env.local
-# Configure in .env.local: the private Blob credential, the optional email
-# destination (CONTACT_FORM_ENDPOINT) and an /admin password (ADMIN_PASSWORD).
+docker compose up --build
+```
+
+This starts both services together:
+
+- `db`: PostgreSQL 17 with a **persistent named volume** (`portfolio-db-data`), published on host port **5433**.
+- `web`: the Next.js portfolio on http://localhost:3000. On every start it applies Prisma migrations (`prisma migrate deploy`), adds seed data (`prisma db seed`) and starts the server. The web container waits for the database health check, so the app and database come up together.
+
+Open http://localhost:3000. Stop with `Ctrl+C` / `docker compose down`; the database volume keeps all data either way. Delete the data only with `docker compose down -v`.
+
+### Local development without Docker for the web app
+
+Keep only the database in Docker and run Next.js on the host:
+
+```sh
+npm ci
+cp .env.example .env          # then edit values if needed
+docker compose up -d db
+npx prisma migrate dev        # apply migrations while developing
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+### Environment variables
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `.env` locally, `docker-compose.yml` in Docker | PostgreSQL connection string used by Prisma. Local dev uses `localhost:5433`; inside Compose the host is `db:5432`. |
+| `ADMIN_PASSWORD` | `.env` locally, `docker-compose.yml` in Docker | Password for `/admin`. Server-only; never commit real values. |
+| `ADMIN_SESSION_SECRET` | `.env` locally | Optional separate secret for signing admin session cookies; falls back to `ADMIN_PASSWORD`. |
+| `CONTACT_FORM_ENDPOINT` | `.env` locally | Optional Formspree endpoint that receives an email copy of valid contact messages. |
+| `BLOB_READ_WRITE_TOKEN` | `.env.local` (Vercel pull) | Only used by the `/notes` feature, which stays on Vercel Blob. Without it `/api/notes` returns 503 and the page shows a storage notice. |
+
+## Assignment 3: PostgreSQL + Prisma
+
+The Contact Me pages (`/contact-me`, `/contact`, `/contact-me-server-form`) and the Admin dashboard now use a real PostgreSQL database through Prisma instead of Vercel Blob.
+
+**Data model** (see `prisma/schema.prisma`):
+
+- `Visitor` — one row per person, matched by unique `email`; has many `Message`s.
+- `Message` — a contact submission with a `visitorId` foreign key to `Visitor` (cascade delete) and many `Reply`s.
+- `Reply` — an admin answer with a `messageId` foreign key to `Message` (cascade delete).
+
+So: `Visitor 1—∞ Message 1—∞ Reply`. Submitting the same email twice reuses the existing visitor and adds another message. The Admin page reads messages **with their related visitor and replies** in one query, and each row has a reply form.
+
+**API endpoints:**
+
+| Method and path | Auth | Success | Errors |
+| --- | --- | --- | --- |
+| `POST /api/contact` | public | 200 message saved | 400 validation/JSON, 403 origin, 405, 413, 415, 503 DB unavailable |
+| `GET /api/messages` | admin session | 200 messages with visitor + replies | 401 unauthorized, 503 |
+| `POST /api/messages/[id]/replies` | admin session | 201 reply saved | 400 invalid, 404 unknown message, 401, 405 |
+
+All inputs are validated with Zod **before** anything is saved; invalid submissions are rejected with field errors and never reach the database.
+
+### Migration commands
 
 ```sh
-npm run build
-npm start
+npx prisma migrate dev          # develop: apply migrations and regenerate the client
+npx prisma migrate deploy       # production/containers: apply existing migrations only
+npx prisma studio               # browse data in a local UI at localhost:5555
 ```
+
+Migrations live in `prisma/migrations` and run automatically when the `web` container starts.
+
+### Seed commands
+
+```sh
+npx prisma db seed              # idempotent: 2 visitors, 3 messages, 2 replies
+```
+
+The seed (see `prisma/seed.mjs`) is safe to run repeatedly and covers all three models. The `web` container runs it on every start.
+
+### Testing instructions
+
+```sh
+npm run typecheck               # TypeScript, no emit
+npm test                        # 43 unit tests (contact, messages, notes, admin auth, ...)
+npm run build                   # production build
+npm run check:http              # 90+ HTTP checks against http://localhost:3000
+npm run check:admin -- http://localhost:3000 admin-password   # full /admin login flow
+```
+
+With `docker compose up --build` running, manually verify the Assignment 3 features:
+
+1. Open http://localhost:3000/contact-me and submit a valid message → "saved" confirmation.
+2. Submit an invalid message (1-character name) → inline field errors, nothing stored (check `npx prisma studio`).
+3. Open http://localhost:3000/admin, sign in with `ADMIN_PASSWORD` (locally `admin-password`) → messages listed newest first with visitor names, emails and replies.
+4. Write a reply under any message → it appears immediately (form posts to `/api/messages/[id]/replies`).
+5. Run `docker compose down && docker compose up -d` → all messages and replies are still there (persistent volume).
+
 
 ## Contact configuration and behavior
 
-Connect a **private Vercel Blob store** to this Vercel project. Vercel supplies `BLOB_READ_WRITE_TOKEN` to the connected environments. Pull the Development environment into `.env.local` for local persistence tests. Keep the credential server-only and outside Git; do not use a `NEXT_PUBLIC_` variable.
+Since Assignment 3, each valid submission is stored in the **PostgreSQL database through Prisma** (Visitor upserted by email + Message row); see [Assignment 3](#assignment-3-postgresql--prisma). The Vercel Blob store from Assignment 2 is no longer used by the contact flow; the `/notes` feature still uses it.
 
 Set `CONTACT_FORM_ENDPOINT=https://formspree.io/f/YOUR_FORM_ID` for email notifications. The owner authorized reuse of the existing Formspree destination; its settings and the original website are unchanged.
 
-The server trims and validates name (2-80 characters), email (valid format, at most 254 characters), and message (10-5,000 characters). Invalid requests receive HTTP 400 with field errors. Malformed JSON, oversized bodies, honeypot submissions and cross-origin browser requests are also rejected.
+The server trims and validates name (2-80 characters), email (valid format, at most 254 characters), and message (10-5,000 characters). Invalid requests receive HTTP 400 with field errors and are never saved. Malformed JSON, oversized bodies, honeypot submissions and cross-origin browser requests are also rejected.
 
-Each valid submission is saved first as an individual JSON object at `contact-submissions/<UUID>.json` in the private Blob store. Records contain a schema version, ID, UTC timestamp, name, email and message. Separate immutable object names avoid concurrent submissions overwriting one another. No submission is written into `public/`, Git, or a temporary server file. Blob storage persists independently of Vercel function instances and redeployments.
-
-Missing or failed storage returns HTTP 503 and never reports success or attempts email. After persistence, email is attempted. If notification succeeds, the form shows "sent"; if it fails or is unconfigured, the form accurately shows "saved". A notification failure does not lose the stored message. Public responses include only an acknowledgement and opaque ID, never private fields or a storage URL.
-
-There is no public listing or download API for submissions. The owner can inspect them in Vercel Storage or with the authenticated verification script below. Anonymous requests to private Blob URLs are denied.
+A failed database save returns HTTP 503 and never reports success or attempts email. After persistence, email is attempted. If notification succeeds, the form shows "sent"; if it fails or is unconfigured, the form accurately shows "saved". A notification failure does not lose the stored message. Public responses include only an acknowledgement and opaque ID, never private fields. There is no public listing API for messages: `GET /api/messages` and the reply endpoint require a valid admin session cookie.
 
 ## Project Manager (Midterm update)
 
@@ -89,7 +167,7 @@ There is no public listing or download API for submissions. The owner can inspec
 | `/experience` | AWS/RiskLens and SCU research; `#industry` and `#research` select panels |
 | `/projects` | All eight original project cards and gallery link |
 | `/projects/[slug]` | Unique detail page with original description, stack and external links |
-| `/contact-me-server-form` | Required server-validated form with private JSON storage |
+| `/contact-me-server-form` | Required server-validated form saving to PostgreSQL through Prisma |
 | `/contact-me` | Contact page submitting through the `/api/contact` API |
 | `/project-manager` | LocalStorage CRUD: add, view, edit and delete your own projects |
 | `/task-tracker` | LocalStorage CRUD: add, check off, edit and delete simple tasks |
@@ -97,21 +175,26 @@ There is no public listing or download API for submissions. The owner can inspec
 | `/admin` | Password-protected dashboard listing all contact submissions |
 | `/contact` | Existing contact page retained for compatibility |
 | `/ui-design` | Six original Smart Parking interface images |
-| `/api/contact` | POST-only validation, private JSON persistence and notification |
+| `/api/contact` | POST-only validation, PostgreSQL persistence (Prisma) and optional email notification |
+| `/api/messages` | Admin-only GET list of messages with visitor and replies (Prisma) |
+| `/api/messages/[id]/replies` | Admin-only POST to add a reply to one message (201) |
 | `/api/notes` | GET list, POST create (201) for the server-side JSON notes |
 | `/api/notes/[id]` | GET one, PUT/PATCH update, DELETE for the server-side JSON notes |
 
 ## Structure
 
 ```text
-src/app/          App Router pages, metadata, redirects and Contact Route Handler
-src/components/  Shared shell, localization, project cards, tabs, form and effects
-src/data/        Original bilingual text, project data and skills
-src/lib/         Server validation, private storage, delivery, project lookup and the Project Manager/Task Tracker/Notes schemas and storage
-public/          Original images/PDFs and local Font Awesome files
-tests/           Server boundary and original-content integrity tests
-scripts/         HTTP integration checks against local or deployed URLs
-docs/            AI log, decisions, verification, demo and submission materials
+docker-compose.yml  db (PostgreSQL + persistent volume) and web (Next.js) services
+Dockerfile          web image: install, prisma generate, build, migrate, seed, start
+prisma/             schema.prisma, migrations/ and seed.mjs
+src/app/            App Router pages, metadata, redirects and Route Handlers
+src/components/     Shared shell, localization, project cards, tabs, forms and effects
+src/data/           Original bilingual text, project data and skills
+src/lib/            Server validation, Prisma access, delivery, project lookup and the Project Manager/Task Tracker/Notes schemas and storage
+public/             Original images/PDFs and local Font Awesome files
+tests/              Server boundary and original-content integrity tests
+scripts/            HTTP integration checks against local or deployed URLs
+docs/               AI log, decisions, verification, demo and submission materials
 ```
 
 ## Verification
@@ -142,7 +225,7 @@ The first command sends one clearly labeled synthetic QA message. It reads back 
 
 ## Deploy to Vercel
 
-Deploy this repository to the existing **portfolio-nextjs** Vercel project. Keep Node.js 24, connect the private Blob store and set `CONTACT_FORM_ENDPOINT` for Production/Preview as needed. Do not configure a static export: `/api/contact` requires the server runtime. Keep the independent Vercel address; do not attach the original custom domain.
+Deploy this repository to the existing **portfolio-nextjs** Vercel project. Keep Node.js 24, set `DATABASE_URL` (for example a hosted PostgreSQL such as Vercel Postgres/Neon) and `ADMIN_PASSWORD` for Production/Preview, and keep the private Blob store connected for `/notes`. Run `npx prisma migrate deploy` against the production database once. Do not configure a static export: `/api/contact` requires the server runtime. Keep the independent Vercel address; do not attach the original custom domain.
 
 ## Assignment evidence
 

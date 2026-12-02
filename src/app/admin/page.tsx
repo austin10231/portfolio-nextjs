@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { ADMIN_SESSION_COOKIE, adminSecrets, verifySessionToken } from "@/lib/admin-auth";
-import { listContactSubmissions } from "@/lib/contact-admin";
+import { listMessages } from "@/lib/messages-db";
 import { AdminLogin } from "@/components/admin-login";
+import { AdminReplyForm } from "@/components/admin-reply-form";
 import { Text } from "@/components/preferences";
 import { logout } from "./actions";
 
@@ -26,9 +27,9 @@ export default async function AdminPage() {
     </div></section></main>
   </div>;
 
-  let listing: Awaited<ReturnType<typeof listContactSubmissions>>;
+  let messages: Awaited<ReturnType<typeof listMessages>>;
   try {
-    listing = await listContactSubmissions();
+    messages = await listMessages();
   } catch {
     return <div className="contact-page">
       <header className="header center"><Link href="/" className="link back-link"><Text id="back_home" /></Link></header>
@@ -41,33 +42,41 @@ export default async function AdminPage() {
       </div></section></main>
     </div>;
   }
-  const { submissions, unreadable } = listing;
   return <div className="contact-page">
     <header className="header center"><Link href="/" className="link back-link"><Text id="back_home" /></Link></header>
     <main><section className="section contact center" id="admin"><div className="contact-wrapper admin-wrapper">
       <h2 className="section__title"><Text id="admin_title" /></h2>
       <p className="contact__intro"><Text id="admin_page_intro" /></p>
       <div className="admin-toolbar">
-        <p className="admin-count"><Text id="admin_count_prefix" />{submissions.length}</p>
+        <p className="admin-count"><Text id="admin_count_prefix" />{messages.length}</p>
         <form action={logout}><button type="submit" className="btn btn--plain"><Text id="admin_logout" /></button></form>
       </div>
-      {submissions.length === 0
+      {messages.length === 0
         ? <p className="admin-empty"><Text id="admin_empty" /></p>
         : <div className="admin-table-wrap"><table className="admin-table">
           <thead><tr>
             <th scope="col"><Text id="admin_th_name" /></th>
             <th scope="col"><Text id="admin_th_email" /></th>
             <th scope="col"><Text id="admin_th_message" /></th>
+            <th scope="col"><Text id="admin_th_replies" /></th>
             <th scope="col"><Text id="admin_th_date" /></th>
           </tr></thead>
-          <tbody>{submissions.map(submission => <tr key={submission.id}>
-            <td data-label="name">{submission.name}</td>
-            <td data-label="email"><a href={`mailto:${submission.email}`}>{submission.email}</a></td>
-            <td className="cell-message" data-label="message">{submission.message}</td>
-            <td className="cell-date" data-label="date">{dateFormat.format(new Date(submission.createdAt))}</td>
+          <tbody>{messages.map(message => <tr key={message.id}>
+            <td data-label="name">{message.visitor.name}</td>
+            <td data-label="email"><a href={`mailto:${message.visitor.email}`}>{message.visitor.email}</a></td>
+            <td className="cell-message" data-label="message">{message.body}</td>
+            <td className="cell-replies" data-label="replies">
+              {message.replies.length === 0
+                ? <p className="admin-no-replies"><Text id="admin_no_replies" /></p>
+                : <ul className="admin-reply-list">{message.replies.map(reply => <li key={reply.id}>
+                  <p className="admin-reply-body">{reply.body}</p>
+                  <p className="admin-reply-meta">{reply.author} · {dateFormat.format(reply.createdAt)}</p>
+                </li>)}</ul>}
+              <AdminReplyForm messageId={message.id} />
+            </td>
+            <td className="cell-date" data-label="date">{dateFormat.format(message.createdAt)}</td>
           </tr>)}</tbody>
         </table></div>}
-      {unreadable > 0 && <p className="field-error"><Text id="admin_unreadable_prefix" />{unreadable}</p>}
     </div></section></main>
   </div>;
 }

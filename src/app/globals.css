@@ -1560,8 +1560,16 @@ a:focus-visible, button:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .admin-table td[data-label="email"] a:hover { text-decoration: underline; }
 .admin-table .cell-message { min-width: 16rem; white-space: pre-wrap; word-break: break-word; }
 .admin-table .cell-date { white-space: nowrap; color: #777; }
+.admin-table .cell-replies { min-width: 18rem; }
+.admin-reply-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.6rem; }
+.admin-reply-body { white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+.admin-reply-meta { font-size: 0.78rem; color: #777; margin-top: 0.15rem; }
+.admin-no-replies { color: #777; font-size: 0.85rem; margin: 0 0 0.6rem; }
+.admin-reply-form .form-row textarea { min-height: 4.5rem; font-size: 0.88rem; }
+.admin-reply-form .btn--plain { padding: 0.45em 1em; cursor: pointer; font-size: 0.85rem; }
+.admin-reply-form .form-status { margin-top: 0.5rem; font-size: 0.85rem; }
 .admin-empty { margin-top: 1.25rem; font-size: 0.95rem; color: #777; }
-.dark .admin-count, .dark .admin-table th, .dark .admin-empty { color: var(--clr-fg); }
+.dark .admin-count, .dark .admin-table th, .dark .admin-empty, .dark .admin-no-replies, .dark .admin-reply-meta { color: var(--clr-fg); }
 .dark .admin-table .cell-date { color: var(--clr-fg); }
 .dark .admin-table td[data-label="email"] a { color: var(--clr-primary); }
 @media (max-width: 600px) {

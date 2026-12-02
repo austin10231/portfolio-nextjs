@@ -14,6 +14,7 @@
     "check:storage": "node --env-file-if-exists=.env.local scripts/check-storage.mjs"
   },
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "@vercel/blob": "2.8.2",
     "next": "16.4.5",
     "react": "19.3.1",
@@ -24,12 +25,18 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "prisma": "^6.19.3",
     "typescript": "^5.9.0"
   },
   "engines": {
     "node": "24.x"
   },
+  "prisma": {
+    "seed": "node prisma/seed.mjs"
+  },
   "overrides": {
-    "@vercel/cli-config": { "zod": "$zod" }
+    "@vercel/cli-config": {
+      "zod": "$zod"
+    }
   }
 }

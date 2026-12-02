@@ -1,0 +1,42 @@
+// Assignment 3: PostgreSQL database for the Contact Me form and Admin dashboard.
+// A Visitor submits Messages; the site owner answers each Message with Replies.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Visitor {
+  id        String    @id @default(cuid())
+  name      String    @db.VarChar(80)
+  email     String    @unique @db.VarChar(254)
+  createdAt DateTime  @default(now())
+  messages  Message[]
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  body      String   @db.VarChar(5000)
+  createdAt DateTime @default(now())
+  visitorId String
+  visitor   Visitor  @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  replies   Reply[]
+
+  @@index([visitorId])
+  @@index([createdAt])
+}
+
+model Reply {
+  id        String   @id @default(cuid())
+  author    String   @db.VarChar(80)
+  body      String   @db.VarChar(2000)
+  createdAt DateTime @default(now())
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
