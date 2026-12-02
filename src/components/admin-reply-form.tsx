@@ -15,7 +15,9 @@ export function AdminReplyForm({ messageId }: { messageId: string }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
-    const body = String(new FormData(event.currentTarget).get("body") ?? "");
+    // Read the form element synchronously; event.currentTarget is null after await.
+    const formElement = event.currentTarget;
+    const body = String(new FormData(formElement).get("body") ?? "");
     setPending(true); setError(""); setSaved(false);
     try {
       const response = await fetch(`/api/messages/${messageId}/replies`, {
@@ -26,7 +28,7 @@ export function AdminReplyForm({ messageId }: { messageId: string }) {
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok === true) {
         setSaved(true);
-        event.currentTarget.reset();
+        formElement.reset();
         router.refresh();
       } else {
         setError(result?.errors?.body === "reply_length" ? t("admin_reply_length") : t("admin_reply_error"));
